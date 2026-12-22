@@ -1,0 +1,33 @@
+name: Budget client integration
+on:
+  push:
+    paths: ['.github/workflows/budget-client.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {institutionBudget} from './workers/budget-client.mjs';
+          import {InstitutionBudget} from './workers/budget-worker.mjs';
+          import {collectYes24Ranks} from './scripts/yes24-memory-supply.mjs';
+          import {probeSalePoint} from './src/yes24-sale-point.mjs';
+          const map=new Map(),obj=new InstitutionBudget({storage:{transaction:fn=>fn({get:k=>map.get(k),put:(k,v)=>map.set(k,v)})}});
+          const budget=institutionBudget({INSTITUTION_BUDGET:{idFromName:n=>{assert.equal(n,'institution');return n},get:()=>({fetch:(u,o)=>obj.fetch(new Request(u,o))})}});
+          let calls=0;const fetcher=async()=>{calls++;throw Error('fixture stop')};
+          await assert.rejects(collectYes24Ranks({key:'fixture',budget,fetcher}));
+          await assert.rejects(probeSalePoint({key:'fixture',budget,categoryId:'001',olderISBN:'9780306406157',fetcher}));
+          assert.equal(calls,0);
+          await budget.initialize({day:obj.ledger.budget.day(),confirmed:true,apiUsed:1199,htmlUsed:0});
+          await assert.rejects(collectYes24Ranks({key:'fixture',budget,fetcher}));
+          assert.equal(calls,1);
+          await assert.rejects(probeSalePoint({key:'fixture',budget,categoryId:'001',olderISBN:'9780306406157',fetcher}));
+          assert.equal(calls,1);
+          console.log('SHARED_BUDGET_CLIENT_PASS');
+          JS
