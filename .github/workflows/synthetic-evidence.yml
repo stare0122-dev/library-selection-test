@@ -1,0 +1,15 @@
+name: Synthetic evidence test
+on:
+  push:
+    paths: ['tests/synthetic-sale-point.mjs','.github/workflows/synthetic-evidence.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: node tests/synthetic-sale-point.mjs
