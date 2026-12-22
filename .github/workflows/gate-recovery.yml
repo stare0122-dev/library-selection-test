@@ -1,0 +1,29 @@
+name: Generic gate recovery
+on:
+  push:
+    paths: ['.github/workflows/gate-recovery.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {RequestGate} from './workers/request-gate.mjs';
+          let now=1000;const map=new Map();
+          const g=new RequestGate({transaction:fn=>fn({get:k=>map.get(k),put:(k,v)=>map.set(k,v)})},()=>now);
+          await g.acquire('a');
+          await assert.rejects(g.recover({token:'a',confirmedStopped:true}));
+          now+=60000;
+          await assert.rejects(g.recover({token:'a'}));
+          await assert.rejects(g.recover({token:'b',confirmedStopped:true}));
+          await g.recover({token:'a',confirmedStopped:true});
+          await assert.rejects(g.acquire('b'));
+          now+=2000;await g.acquire('b');
+          await assert.rejects(g.release('a'));
+          JS
