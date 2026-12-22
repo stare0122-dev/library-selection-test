@@ -1,0 +1,27 @@
+name: Budget worker interface
+on:
+  push:
+    paths: ['.github/workflows/budget-worker.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import worker,{InstitutionBudget} from './workers/budget-worker.mjs';
+          const map=new Map();
+          const obj=new InstitutionBudget({storage:{transaction:fn=>fn({get:k=>map.get(k),put:(k,v)=>map.set(k,v)})}});
+          const req=(path,body)=>new Request('https://internal.invalid/'+path,{method:'POST',body:JSON.stringify(body)});
+          assert.equal(worker.fetch().status,404);
+          assert.equal((await obj.fetch(req('reserve',{kind:'api',amount:1}))).status,409);
+          assert.equal((await obj.fetch(req('initialize',{day:obj.ledger.budget.day(),confirmed:true,apiUsed:1199,htmlUsed:0}))).status,200);
+          assert.equal((await obj.fetch(req('reserve',{kind:'api',amount:1}))).status,200);
+          assert.equal((await obj.fetch(req('reserve',{kind:'api',amount:1}))).status,409);
+          console.log('WORKER_INTERFACE_PASS');
+          JS
