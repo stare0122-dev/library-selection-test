@@ -1,0 +1,27 @@
+name: Cumulative task budget
+on:
+  push:
+    paths: ['.github/workflows/task-budget.yml','src/task-budget.mjs']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {taskBudget} from './src/task-budget.mjs';
+          let reserved=0;
+          const t=taskBudget({reserve:async(k,n)=>{reserved+=n;}});
+          await t.reserve('api',599);
+          const r=await Promise.allSettled([t.reserve('api',1),t.reserve('api',1)]);
+          assert.equal(r.filter(x=>x.status==='fulfilled').length,1);
+          assert.equal(reserved,600);
+          await t.reserve('html',25);
+          await assert.rejects(t.reserve('html',1));
+          console.log('TASK_BUDGET_PASS');
+          JS
