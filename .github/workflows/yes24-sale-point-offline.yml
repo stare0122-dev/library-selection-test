@@ -1,0 +1,26 @@
+name: YES24 sale point offline
+on:
+  push:
+    paths: ['src/yes24-sale-point.mjs','.github/workflows/yes24-sale-point-offline.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {lookupSalePoint,compareSalesOrder,salePointEvidence,probeSalePoint} from './src/yes24-sale-point.mjs';
+          const base='978896626095'; const isbn=base+((10-[...base].reduce((a,x,i)=>a+Number(x)*(i%2?3:1),0)%10)%10);
+          const response={success:true,data:{items:[{isbn13:isbn,salePoint:0}]}};
+          assert.deepEqual(await lookupSalePoint(isbn,async(path,p)=>{assert.equal(path,'goods/itemDetail');assert.equal(p.detail,'Y');return response}),{isbn,status:'observed',value:0});
+          assert.equal(salePointEvidence({success:true,data:{items:[{isbn13:isbn,salePoint:null}]}},isbn).status,'unknown');
+          assert.equal(compareSalesOrder([{salePoint:10},{salePoint:5}]).verified,true);
+          assert.equal(compareSalesOrder([{salePoint:5},{salePoint:10}]).verified,false);
+          let calls=0; await assert.rejects(probeSalePoint({budget:{reserve:async()=>{throw Error('daily baseline missing')}},key:'fixture',categoryId:'001',olderISBN:isbn,fetcher:async()=>{calls++;}}),/daily baseline missing/);assert.equal(calls,0);
+          console.log('SALE_POINT_OFFLINE_PASS');
+          JS
