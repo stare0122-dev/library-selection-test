@@ -1,0 +1,34 @@
+name: Guarded popularity worker
+on:
+  push:
+    paths: ['.github/workflows/yes24-api-worker.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import worker,{runPopularity} from './workers/yes24-api.mjs';
+          import {InstitutionBudget} from './workers/budget-worker.mjs';
+          import {institutionBudget} from './workers/budget-client.mjs';
+          const map=new Map(),obj=new InstitutionBudget({storage:{transaction:fn=>fn({get:k=>map.get(k),put:(k,v)=>map.set(k,v)})}});
+          const env={YES24_LIVE_ENABLED:'true',YES24_API_KEY:'fixture',INTERNAL_API_TOKEN:'fixture',INSTITUTION_BUDGET:{idFromName:n=>n,get:()=>({fetch:(u,o)=>obj.fetch(new Request(u,o))})}};
+          let calls=0;
+          const fetcher=async()=>{calls++;return Response.json({success:true,data:{items:[{isbn13:'9780306406157',sortOrder:1}],currentPage:1,pageSize:100,totalCount:1}})};
+          const opts={fetcher,wait:async()=>{}},input={categoryId:'001',pageBudget:1};
+          assert.equal((await worker.fetch(new Request('https://internal.invalid/popularity',{method:'POST'}),env)).status,403);
+          await assert.rejects(runPopularity({...env,YES24_LIVE_ENABLED:'false'},input,opts));
+          await assert.rejects(runPopularity(env,input,opts));
+          assert.equal(calls,0);
+          await institutionBudget(env).initialize({day:obj.ledger.budget.day(),confirmed:true,apiUsed:1199,htmlUsed:0});
+          const result=await runPopularity(env,input,opts);
+          assert.equal(result.isbns.length,1);assert.equal(result.complete,true);
+          await assert.rejects(runPopularity(env,input,opts));assert.equal(calls,1);
+          console.log('POPULARITY_WORKER_PASS');
+          JS
