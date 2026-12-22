@@ -1,0 +1,1 @@
+export const historicalMix=Object.freeze({supply:{verified:true,source:'synthetic fixture',period:'fixture',counts:Array.from({length:100},(_,i)=>i%7+1)},loans:{verified:true,source:'synthetic fixture',period:'fixture',counts:Array.from({length:100},(_,i)=>i%5+1)}});
