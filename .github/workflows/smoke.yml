@@ -1,0 +1,13 @@
+name: Synthetic smoke test
+on:
+  push:
+    paths: ['.github/workflows/smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: node -e "require('node:assert/strict').equal(70+30,100); console.log('SYNTHETIC_SMOKE_PASS')"
