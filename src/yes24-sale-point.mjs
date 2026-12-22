@@ -1,3 +1,4 @@
+import {taskBudget} from './task-budget.mjs';
 import {normalizeISBN} from './demand-data-adapter.mjs';
 export function salePointEvidence(response,isbn){
  const id=normalizeISBN(isbn);
@@ -20,11 +21,12 @@ export function compareSalesOrder(items){
 // Reserve before every outbound request using the existing institution-wide atomic ledger.
 export async function probeSalePoint({budget,key,categoryId,olderISBN,fetcher=fetch,wait=ms=>new Promise(r=>setTimeout(r,ms))}){
  if(!budget||typeof budget.reserve!=='function'||!key||!/^\d+$/.test(categoryId)||!normalizeISBN(olderISBN))throw Error('verified budget, secret and sample required');
+ const task=taskBudget(budget);
  const started=Date.now();let calls=0;
  async function request(path,params){
  if(calls>=3||Date.now()-started>880000)throw Error('probe limit');
  if(calls)await wait(2000);
- await budget.reserve('api',1);calls++;
+ await task.reserve('api',1);calls++;
  const r=await fetcher('https://apis.yes24.com/v1/'+path+'?'+new URLSearchParams(params),{headers:{'X-Api-Key':key},redirect:'error',signal:AbortSignal.timeout(20000)});
  if(!r.ok)throw Error('HTTP '+r.status);
  const reader=r.body.getReader();let size=0;const chunks=[];
