@@ -1,0 +1,27 @@
+name: Atomic budget adapter
+on:
+  push:
+    paths: ['.github/workflows/budget-ledger.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {BudgetLedger} from './src/budget-ledger.mjs';
+          const data=new Map();let queue=Promise.resolve();
+          const storage={transaction(fn){const run=queue.then(async()=>{const copy=new Map(data);const result=await fn({get:async k=>copy.get(k),put:async(k,v)=>copy.set(k,v)});for(const [k,v] of copy)data.set(k,v);return result;});queue=run.catch(()=>{});return run;}};
+          const a=new BudgetLedger({storage}),b=new BudgetLedger({storage});
+          await assert.rejects(()=>a.reserve('api',1));
+          await a.initialize({day:a.budget.day(),confirmed:true,apiUsed:1199,htmlUsed:0});
+          const results=await Promise.allSettled([a.reserve('api',1),b.reserve('api',1)]);
+          assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+          assert.equal(data.get(a.budget.day()).apiUsed,1200);
+          console.log('ATOMIC_BUDGET_FIXTURE_PASS');
+          JS
