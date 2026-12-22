@@ -1,0 +1,30 @@
+name: Generic durable request gate
+on:
+  push:
+    paths: ['.github/workflows/request-gate.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {RequestGate} from './workers/request-gate.mjs';
+          let now=1000,tail=Promise.resolve();const map=new Map();
+          const storage={transaction(fn){const p=tail.then(()=>fn({get:k=>map.get(k),put:(k,v)=>map.set(k,v)}));tail=p.catch(()=>{});return p;}};
+          const a=new RequestGate(storage,()=>now),b=new RequestGate(storage,()=>now);
+          const results=await Promise.allSettled([a.acquire('a'),b.acquire('b')]);
+          assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+          const token=results[0].status==='fulfilled'?'a':'b';
+          now+=60000;await assert.rejects(b.acquire('c'));
+          await assert.rejects(b.release('wrong'));
+          await a.release(token);
+          now+=1999;await assert.rejects(b.acquire('c'));
+          now++;await b.acquire('c');await b.release('c');
+          console.log('GATE_PASS');
+          JS
