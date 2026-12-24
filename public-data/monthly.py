@@ -14,7 +14,7 @@ def collect(area,k):
     params=dict(authKey=os.environ['D4'],format='xml',startDt=month+'-01',endDt=end.isoformat(),pageNo=1,pageSize=100,kdc=k)
     if area=='andong':params.update(region='37',dtl_region='37040')
     url='https://data4library.kr/api/loanItemSrch?'+urllib.parse.urlencode(params)
-    with urllib.request.build_opener(NoRedirect).open(url,timeout=25) as response:
+    with urllib.request.build_opener(NoRedirect).open(url,timeout=45) as response:
         root=ET.fromstring(response.read(8000000))
     for field in ['startDt','endDt','region','dtl_region']:
         if field in params and root.findtext('.//'+field)!=params[field]:raise ValueError('scope')
@@ -31,7 +31,15 @@ def collect(area,k):
 data=[]
 for area in ['national','andong']:
     for k in '0123456789':
-        try:data.append(collect(area,k))
-        except Exception as e:raise SystemExit(type(e).__name__) from None
+        for attempt in range(3):
+            try:
+                data.append(collect(area,k))
+                break
+            except Exception as e:
+                reason=str(e) if type(e) is ValueError and str(e) in ('scope','class','empty') else type(e).__name__
+                print(f"::warning::{area} KDC {k}00 {reason}",flush=True)
+                if not isinstance(e,(OSError,ET.ParseError)) or attempt==2:
+                    raise SystemExit('Incomplete rank coverage') from None
+                time.sleep(5*(attempt+1))
         time.sleep(2)
 dest.write_text(json.dumps(data,ensure_ascii=False))
