@@ -1,0 +1,69 @@
+name: Refresh public library feeds
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 18 5,15,25 * *'
+  push:
+    branches: [main]
+    paths: ['public-data/**', '.github/workflows/public-feeds.yml']
+permissions:
+  contents: write
+concurrency:
+  group: public-library-feeds
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: mkdir -p feeds
+      - name: Data4Library credential
+        id: key
+        env:
+          D4: ${{ secrets.DATA4LIBRARY_API_KEY || secrets.D4L_API_KEY || secrets.D4L_KEY || secrets.DATA4LIBRARY_KEY || secrets.LIBRARY_API_KEY || secrets.D4_API_KEY }}
+        run: |
+          if test -n "$D4"; then echo "ready=yes" >> "$GITHUB_OUTPUT"; else echo "::warning::DATA4LIBRARY_API_KEY missing"; fi
+      - name: Install public collection tools
+        run: pip install playwright openpyxl && python -m playwright install chromium
+      - name: Public lending aggregates
+        id: groups
+        continue-on-error: true
+        run: python public-data/refresh-groups.py
+      - name: National author lists
+        if: steps.key.outputs.ready == 'yes'
+        id: authors
+        continue-on-error: true
+        env:
+          D4: ${{ secrets.DATA4LIBRARY_API_KEY || secrets.D4L_API_KEY || secrets.D4L_KEY || secrets.DATA4LIBRARY_KEY || secrets.LIBRARY_API_KEY || secrets.D4_API_KEY }}
+        run: python public-data/refresh-authors.py
+      - name: Public monthly ranks
+        if: steps.key.outputs.ready == 'yes'
+        id: monthly
+        continue-on-error: true
+        env:
+          D4: ${{ secrets.DATA4LIBRARY_API_KEY || secrets.D4L_API_KEY || secrets.D4L_KEY || secrets.DATA4LIBRARY_KEY || secrets.LIBRARY_API_KEY || secrets.D4_API_KEY }}
+        run: python public-data/monthly.py
+      - name: Public ISBN sources
+        id: official
+        continue-on-error: true
+        run: python public-data/refresh-official.py
+      - name: Save public feeds only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for name in group-loans author-loans public-ranks official-feed; do
+            if test -s "feeds/$name.json"; then git add "feeds/$name.json"; fi
+          done
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Update public library data'
+            gh auth setup-git
+            git push origin HEAD:main
+          fi
+      - if: steps.groups.outcome != 'success' || steps.authors.outcome != 'success' || steps.monthly.outcome != 'success' || steps.official.outcome != 'success'
+        run: exit 1
