@@ -62,7 +62,7 @@ def refresh():
                 data[name]=dict(kind=kind,url=url,ids=sorted(ids))
                 print(name,len(ids))
             except Exception as e:
-                failed.append(name);print(name,type(e).__name__)
+                failed.append(name);print(f"::warning::{name} {type(e).__name__}")
             finally:page.close()
         browser.close()
     if data:path.write_text(json.dumps(data,ensure_ascii=False))

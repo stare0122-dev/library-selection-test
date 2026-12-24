@@ -1,6 +1,11 @@
 name: Refresh public library feeds
 on:
   workflow_dispatch:
+    inputs:
+      api_only:
+        description: 'Only refresh Data4Library API feeds'
+        type: boolean
+        default: false
   schedule:
     - cron: '30 18 5,15,25 * *'
   push:
@@ -15,7 +20,7 @@ jobs:
   refresh:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 48
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,29 +33,32 @@ jobs:
         run: |
           if test -n "$D4"; then echo "ready=yes" >> "$GITHUB_OUTPUT"; else echo "::warning::DATA4LIBRARY_API_KEY missing"; fi
       - name: Install public collection tools
+        if: inputs.api_only != true
         run: pip install playwright openpyxl && python -m playwright install chromium
-      - name: Public lending aggregates
-        id: groups
-        continue-on-error: true
-        run: python public-data/refresh-groups.py
       - name: National author lists
         if: steps.key.outputs.ready == 'yes'
         id: authors
         continue-on-error: true
         env:
           D4: ${{ secrets.DATA4LIBRARY_API_KEY || secrets.D4L_API_KEY || secrets.D4L_KEY || secrets.DATA4LIBRARY_KEY || secrets.LIBRARY_API_KEY || secrets.D4_API_KEY }}
-        run: python public-data/refresh-authors.py
+        run: timeout -k 10s 150s python -u public-data/refresh-authors.py
       - name: Public monthly ranks
         if: steps.key.outputs.ready == 'yes'
         id: monthly
         continue-on-error: true
         env:
           D4: ${{ secrets.DATA4LIBRARY_API_KEY || secrets.D4L_API_KEY || secrets.D4L_KEY || secrets.DATA4LIBRARY_KEY || secrets.LIBRARY_API_KEY || secrets.D4_API_KEY }}
-        run: python public-data/monthly.py
+        run: timeout -k 10s 600s python -u public-data/monthly.py
       - name: Public ISBN sources
+        if: inputs.api_only != true
         id: official
         continue-on-error: true
-        run: python public-data/refresh-official.py
+        run: timeout -k 10s 480s python -u public-data/refresh-official.py
+      - name: Public lending aggregates
+        if: inputs.api_only != true
+        id: groups
+        continue-on-error: true
+        run: timeout -k 10s 1200s python -u public-data/refresh-groups.py
       - name: Save public feeds only
         env:
           GH_TOKEN: ${{ github.token }}
@@ -65,5 +73,5 @@ jobs:
             gh auth setup-git
             git push origin HEAD:main
           fi
-      - if: steps.groups.outcome != 'success' || steps.authors.outcome != 'success' || steps.monthly.outcome != 'success' || steps.official.outcome != 'success'
+      - if: steps.authors.outcome != 'success' || steps.monthly.outcome != 'success' || (inputs.api_only != true && (steps.groups.outcome != 'success' || steps.official.outcome != 'success'))
         run: exit 1
